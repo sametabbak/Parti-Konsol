@@ -35,6 +35,88 @@ export function outline(shape, w, h) {
   return [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: h / 2 }, { x: -w / 2, y: h / 2 }];
 }
 
+// ---------- İnsanlar ----------
+const SKINS = ['#f1c9a5', '#e0ac85', '#c68863', '#8d5a3b', '#f6d9bf'];
+const SHIRTS = ['#e85d5d', '#3d8bd9', '#f2b33d', '#4caf6e', '#9b6bd6', '#e8783a', '#2fb5a8', '#d9d9d9', '#465a7a'];
+const PANTS = ['#2f3b55', '#4a3a2c', '#5a5a64', '#1f2a3a', '#6b4b2e'];
+const HAIRS = ['#2b1d14', '#5a3a22', '#a8742f', '#d9b25a', '#1a1a1a', '#8c8c8c'];
+
+/** Tohuma bağlı, her seferinde aynı sonucu veren sözde rastgele sayı (0..1) */
+export function rnd(seed, i = 0) {
+  let x = Math.imul((seed | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(i + 1, 0xc2b2ae35);
+  x ^= x >>> 15; x = Math.imul(x, 0x2c1b3c6d); x ^= x >>> 12; x = Math.imul(x, 0x297a2d39); x ^= x >>> 15;
+  return (x >>> 0) / 4294967296;
+}
+
+export function makePerson(seed) {
+  const pk = (arr, i) => arr[Math.floor(rnd(seed, i) * arr.length)];
+  return { skin: pk(SKINS, 1), shirt: pk(SHIRTS, 2), pants: pk(PANTS, 3), hair: pk(HAIRS, 4), long: rnd(seed, 5) < 0.4 };
+}
+
+/**
+ * Ayakta duran/yürüyen insan. (x, feetY) ayak tabanı, H boy (px).
+ * p = { skin, shirt, pants, hair, long, phase (yürüme), facing (-1/1), panic, wave, jump }
+ */
+export function drawPerson(c, x, feetY, H, p) {
+  const sw = Math.sin(p.phase || 0);
+  const lift = p.jump ? -Math.abs(Math.sin(p.jump * Math.PI)) * H * 0.35 : 0;
+  const y = feetY + lift;
+  const headR = H * 0.12, bodyH = H * 0.36, legH = H * 0.4, bw = H * 0.26;
+  const hip = y - legH, shoulder = hip - bodyH;
+  c.save();
+  c.lineCap = 'round';
+  // Bacaklar
+  c.strokeStyle = p.pants; c.lineWidth = H * 0.09;
+  c.beginPath(); c.moveTo(x - bw * 0.18, hip); c.lineTo(x - bw * 0.18 + sw * H * 0.1, y); c.stroke();
+  c.beginPath(); c.moveTo(x + bw * 0.18, hip); c.lineTo(x + bw * 0.18 - sw * H * 0.1, y); c.stroke();
+  // Kollar
+  c.strokeStyle = p.shirt; c.lineWidth = H * 0.075;
+  const armY = shoulder + H * 0.04;
+  if (p.panic || p.wave) {
+    const wv = p.wave ? Math.sin((p.t || 0) * 10) * H * 0.08 : 0;
+    c.beginPath(); c.moveTo(x - bw * 0.45, armY); c.lineTo(x - bw * 0.85 - wv, armY - H * 0.28); c.stroke();
+    if (p.panic) { c.beginPath(); c.moveTo(x + bw * 0.45, armY); c.lineTo(x + bw * 0.85, armY - H * 0.28); c.stroke(); }
+    else { c.beginPath(); c.moveTo(x + bw * 0.45, armY); c.lineTo(x + bw * 0.55, armY + H * 0.26); c.stroke(); }
+  } else {
+    c.beginPath(); c.moveTo(x - bw * 0.45, armY); c.lineTo(x - bw * 0.5 - sw * H * 0.08, armY + H * 0.26); c.stroke();
+    c.beginPath(); c.moveTo(x + bw * 0.45, armY); c.lineTo(x + bw * 0.5 + sw * H * 0.08, armY + H * 0.26); c.stroke();
+  }
+  // Gövde
+  c.fillStyle = p.shirt;
+  rr(c, x - bw / 2, shoulder, bw, bodyH + H * 0.03, bw * 0.3); c.fill();
+  // Baş ve saç
+  const hy = shoulder - headR * 0.95;
+  if (p.long) { c.fillStyle = p.hair; rr(c, x - headR * 1.05, hy - headR * 0.6, headR * 2.1, headR * 2.1, headR); c.fill(); }
+  c.fillStyle = p.skin;
+  c.beginPath(); c.arc(x, hy, headR, 0, Math.PI * 2); c.fill();
+  c.fillStyle = p.hair;
+  c.beginPath(); c.arc(x, hy - headR * 0.15, headR * 1.02, Math.PI * 1.05, Math.PI * 1.95); c.fill();
+  // Göz (yön)
+  c.fillStyle = '#222';
+  const f = p.facing || 1;
+  c.fillRect(x + f * headR * 0.35 - 1, hy - 1, 2, 2);
+  if (p.panic) { c.fillRect(x - f * headR * 0.1 - 1, hy - 1, 2, 2); c.beginPath(); c.arc(x + f * headR * 0.1, hy + headR * 0.5, headR * 0.25, 0, Math.PI * 2); c.fill(); }
+  c.restore();
+}
+
+/** Pencere arkasında görünen sakin (baş ve omuzlar) */
+function windowPerson(c, cx, cy, ww, wh, p, night) {
+  c.save();
+  c.beginPath(); c.rect(cx - ww / 2, cy - wh / 2, ww, wh); c.clip();
+  const px = cx + (p.dx || 0) * ww * 0.18;
+  const headR = Math.min(ww * 0.22, wh * 0.17);
+  const shY = cy + wh * 0.18;
+  c.fillStyle = night ? 'rgba(60,35,25,.85)' : p.shirt;
+  rr(c, px - ww * 0.36, shY, ww * 0.72, wh, ww * 0.2); c.fill();
+  c.fillStyle = night ? 'rgba(60,35,25,.85)' : p.skin;
+  c.beginPath(); c.arc(px, shY - headR * 0.9, headR, 0, Math.PI * 2); c.fill();
+  if (!night) {
+    c.fillStyle = p.hair;
+    c.beginPath(); c.arc(px, shY - headR * 1.05, headR * 1.03, Math.PI * 1.05, Math.PI * 1.95); c.fill();
+  }
+  c.restore();
+}
+
 function polyPath(c, pts) {
   c.beginPath();
   c.moveTo(pts[0].x, pts[0].y);
@@ -70,6 +152,7 @@ function windowAt(c, cx, cy, ww, wh, accent, opts = {}) {
   } else {
     c.fillRect(cx - ww / 2, cy - wh / 2, ww, wh);
   }
+  if (opts.person) windowPerson(c, cx, cy, ww, wh, opts.person, opts.night);
   c.strokeStyle = '#fbf7ef'; c.lineWidth = 2;
   c.beginPath(); c.moveTo(cx, cy - wh / 2); c.lineTo(cx, cy + wh / 2); c.moveTo(cx - ww / 2, cy); c.lineTo(cx + ww / 2, cy); c.stroke();
   // Pencere altı
@@ -127,6 +210,14 @@ export function drawHouse(c, w, h, s) {
   const slot = ww * 1.9 + 14;
   let n = Math.max(1, Math.floor(usable / slot));
   const kind = s.kind || 'windows';
+  const seed = s.seed || 0;
+  let wi = 0;
+  // Her pencerenin arkasında ~%40 olasılıkla bir sakin
+  const resident = () => {
+    const i = wi++;
+    if (s.residents === false || rnd(seed, 50 + i) > 0.4) return null;
+    return { ...makePerson(seed * 31 + i), dx: rnd(seed, 80 + i) * 2 - 1 };
+  };
 
   if (kind === 'door' && n >= 2) {
     // Ortada kemerli kapı, yanlarda pencereler
@@ -143,15 +234,15 @@ export function drawHouse(c, w, h, s) {
     c.beginPath(); c.arc(dw * 0.25, innerBot + 4 - dh * 0.42, 2.2, 0, Math.PI * 2); c.fill();
     const side = Math.floor((n - 1) / 2);
     for (let i = 1; i <= Math.max(1, side); i++) {
-      windowAt(c, -dw / 2 - i * slot + slot / 2 - 4, cy, ww, wh, s.accent, { night: s.night });
-      windowAt(c, dw / 2 + i * slot - slot / 2 + 4, cy, ww, wh, s.accent, { night: s.night });
+      windowAt(c, -dw / 2 - i * slot + slot / 2 - 4, cy, ww, wh, s.accent, { night: s.night, person: resident() });
+      windowAt(c, dw / 2 + i * slot - slot / 2 + 4, cy, ww, wh, s.accent, { night: s.night, person: resident() });
     }
   } else {
     if (kind === 'narrow') n = Math.min(n, 2);
     const total = n * slot;
     for (let i = 0; i < n; i++) {
       const x = -total / 2 + slot / 2 + i * slot;
-      windowAt(c, x, cy, ww, wh, s.accent, { night: s.night, arched: kind === 'narrow' });
+      windowAt(c, x, cy, ww, wh, s.accent, { night: s.night, arched: kind === 'narrow', person: resident() });
     }
     if (kind === 'balcony') {
       // Ortadaki pencerelerin önünde ferforje balkon
@@ -159,6 +250,12 @@ export function drawHouse(c, w, h, s) {
       const by = cy + wh / 2 + 4;
       c.fillStyle = shade(PALETTE.stone, -0.1);
       c.fillRect(-bw / 2 - 6, by, bw + 12, 5);
+      // Balkonda duran bir ya da iki sakin (korkuluğun arkasında)
+      const nb = s.residents === false ? 0 : 1 + Math.floor(rnd(seed, 99) * 2);
+      for (let k = 0; k < nb; k++) {
+        const px = -bw / 2 + 14 + rnd(seed, 120 + k) * (bw - 28);
+        drawPerson(c, px, by, Math.min(h * 0.62, 46), { ...makePerson(seed * 7 + k), facing: rnd(seed, 130 + k) < 0.5 ? -1 : 1, wave: !!s.wave, panic: !!s.panic, t: s.t });
+      }
       c.strokeStyle = '#3b3b45'; c.lineWidth = 2;
       c.beginPath(); c.moveTo(-bw / 2 - 4, by - 12); c.lineTo(bw / 2 + 4, by - 12); c.stroke();
       for (let x = -bw / 2 - 2; x <= bw / 2 + 2; x += 7) { c.beginPath(); c.moveTo(x, by - 12); c.lineTo(x, by); c.stroke(); }
