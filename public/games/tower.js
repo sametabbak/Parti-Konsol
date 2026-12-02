@@ -2,10 +2,13 @@
 // Sırası gelen oyuncunun evi vinçte sallanır; telefonundaki BIRAK düğmesiyle bırakır.
 //
 // Modlar:
-//  😈 Kıskanç      — herkes aynı kuleyi yapar, gizli kartlarla birbirini sabote eder; kuleyi yıkan –1 puan.
-//  🤝 Dostane      — birlikte en yüksek kuleyi yapın; kart yok, ara sıra rüzgâr eser; 3 hak.
-//  ⚔️ Takım Savaşı — iki takım, iki kule; ilk 20 kata çıkan ya da rakibi yıkan turu alır (2 tur alan kazanır).
-//  🧍 Tek Kişilik  — tek başına rekor denemesi; her 5 katta "Kule ruhu" sana rastgele bir kart oynar; 3 hak.
+//  😈 Kıskanç      — herkes aynı kuleyi yapar, gizli kartlarla birbirini sabote eder; kuleyi yıkan –1 puan,
+//                    turu o turda en çok puan toplayan kazanır.
+//  🤝 Dostane      — birlikte en yüksek kuleyi yapın; kart yok, ara sıra rüzgâr eser.
+//  ⚔️ Takım Savaşı — iki takım, iki kule; kat sınırı yok, kulesi önce yıkılan takım turu kaybeder.
+//  🧍 Tek Kişilik  — tek başına rekor denemesi; her 5 katta "Kule ruhu" sana rastgele bir kart oynar.
+// Hiçbir modda oyun sonu yok: turlar arka arkaya devam eder, kazanılan turlar ve en iyi kule sayılır.
+// Yönetici istediği an telefonundan menüye dönebilir.
 //
 // İlk 16 kat kaide genişliğinde; sonra her kat daralır. 12 katta bir oyun kalas desteği atar:
 // alttaki katlar sabitlenir, tepedeki evin hizasında düz bir kalas zemin oluşur.
@@ -27,10 +30,6 @@ const CONST_FLOORS = 16;
 const SHRINK = 0.93;
 const MIN_W = 190;
 const SUPPORT_EVERY = 12;
-const JEALOUS_ROUNDS = 5;
-const LIVES = 3;
-const VERSUS_TARGET = 20;
-const VERSUS_WINS = 2;
 const SOLO_EVENT_EVERY = 5;
 const DUPLEX_CHANCE = 0.15;                // dubleks (iki katlı) ev olasılığı
 const DUPLEX_H = 150;
@@ -126,7 +125,7 @@ export default class Tower {
       this.order.forEach((id, i) => this.teams[i % 2].push(id));
     }
     this.round = 1;
-    this.lives = LIVES;
+    this.roundWins = {};
     this.best = 0;
     this.teamWins = [0, 0];
     this.recordKey = `pk_tower_record_${this.mode}`;
@@ -177,6 +176,9 @@ export default class Tower {
     this.particles = [];
     this.floaters = [];
     this.crashLane = null;
+    this.roundPts = {};
+    this.roundStartBest = this.best || 0;
+    this.roundStartRecord = this.allTime || 0;
     this.roundMsg = null;
     this.panicUntil = 0;
     this.people = this.makePeople();
@@ -507,7 +509,7 @@ export default class Tower {
         break;
       case 'roundover':
         this.timer -= dt;
-        if (this.timer <= 0) this.nextRoundOrOver();
+        if (this.timer <= 0) { this.round++; this.newRound(); }  // oyun bitmez, sıradaki tur başlar
         break;
     }
   }
@@ -613,18 +615,16 @@ export default class Tower {
         this.floaters.push({ text: `+${pts}`, x: cx, y: b.position.y - 50, color: '#fff', life: 1.2, size: 40 });
       }
     }
-    if (p) this.score[p.id] = (this.score[p.id] || 0) + pts;
+    if (p) {
+      this.score[p.id] = (this.score[p.id] || 0) + pts;
+      this.roundPts[p.id] = (this.roundPts[p.id] || 0) + pts;
+    }
     // 12, 24, 36… katı geçince destek (dubleks bir eşiği atlayabilir)
     const supportDue = !fi.bombed && lane.falling && Math.floor(prevCount / SUPPORT_EVERY) < Math.floor(lane.count / SUPPORT_EVERY);
     lane.falling = null;
     this.updateTop(lane);
     if (supportDue) this.buildSupport(lane);
     if (this.mode === 'friendly' || this.mode === 'solo') this.best = Math.max(this.best, lane.count);
-
-    if (this.mode === 'versus' && lane.count >= VERSUS_TARGET) {
-      this.teamWinsRound(lane.team, `${TEAMS[lane.team].name} ${VERSUS_TARGET} kata ulaştı!`);
-      return;
-    }
     this.nextTurn(lane);
   }
 
@@ -691,17 +691,35 @@ export default class Tower {
     this.crashTop = lane.topY;
     for (const l of this.lanes) { l.state = 'idle'; }
     if (this.mode === 'jealous') {
-      if (p) this.score[p.id] = (this.score[p.id] || 0) - 1;
-      this.roundMsg = { title: `${name} kuleyi yıktı!`, sub: `–1 puan · Kule ${lane.count} kata ulaştı`, color: p ? p.color : '#fff' };
+      if (p) {
+        this.score[p.id] = (this.score[p.id] || 0) - 1;
+        this.roundPts[p.id] = (this.roundPts[p.id] || 0) - 1;
+      }
+      // Turu, bu turda en çok puan toplayan(lar) kazanır
+      const pts = this.order.map((id) => this.roundPts[id] || 0);
+      const top = Math.max(0, ...pts);
+      const winners = top > 0 ? this.order.filter((id) => (this.roundPts[id] || 0) === top) : [];
+      for (const id of winners) this.roundWins[id] = (this.roundWins[id] || 0) + 1;
+      const wn = winners.map((id) => (this.player(id) || {}).name).filter(Boolean).join(' & ');
+      this.roundMsg = { title: `${name} kuleyi yıktı!`, sub: `${wn ? `Turu ${wn} kazandı (${top} puan) · ` : ''}${name} –1 puan · Kule ${lane.count} kat`, color: p ? p.color : '#fff' };
     } else if (this.mode === 'versus') {
       const other = 1 - lane.team;
       this.teamWins[other]++;
-      this.roundMsg = { title: `${TEAMS[other].name} turu aldı!`, sub: `${name} ${TEAMS[lane.team].name}'nın kulesini yıktı (${lane.count} kat)`, color: TEAMS[other].color };
+      this.roundMsg = { title: `${TEAMS[other].name} turu aldı!`, sub: `${name} ${TEAMS[lane.team].name}'nın kulesini yıktı · Skor ${this.teamWins[0]} – ${this.teamWins[1]}`, color: TEAMS[other].color };
+      for (const pp of this.people) if (pp.lane === other) pp.jump = 1;
     } else {
-      this.lives--;
+      // Tur başındaki değerlerle karşılaştır (en iyi değer oyun sırasında zaten güncelleniyor)
       this.best = Math.max(this.best, lane.count);
-      const left = this.lives > 0 ? `Kalan hak: ${this.lives}` : 'Hakkınız bitti';
-      this.roundMsg = { title: `Kule ${lane.count} katta yıkıldı`, sub: `${left} · En iyi: ${this.best} kat`, color: p ? p.color : '#fff' };
+      const newRec = lane.count > this.roundStartRecord;
+      const isBest = lane.count > this.roundStartBest;
+      if (this.best > this.allTime) { this.allTime = this.best; store.set(this.recordKey, this.best); }
+      this.heights = (this.heights || []).concat(lane.count).slice(-6);
+      this.roundMsg = {
+        title: `Kule ${lane.count} katta yıkıldı`,
+        sub: newRec ? `🏆 Yeni rekor! · ${lane.count} kat` : isBest ? `⭐ Bu oyunun en iyisi! · Rekor: ${this.allTime} kat` : `En iyi: ${this.best} kat · Rekor: ${this.allTime} kat`,
+        color: newRec ? '#ffd23f' : p ? p.color : '#fff',
+      };
+      if (newRec) this.api.sfx.win();
     }
     // Meydandaki insanlar kaçışır, balkondakiler panikler
     this.panicUntil = performance.now() + 4000;
@@ -711,51 +729,6 @@ export default class Tower {
     this.shake = 16;
     for (const pl of this.api.players()) this.api.vibrate(pl.id, pl.id === blameId ? [500] : [80]);
     this.sendViews();
-  }
-
-  teamWinsRound(team, title) {
-    this.teamWins[team]++;
-    for (const l of this.lanes) l.state = 'idle';
-    this.roundMsg = { title, sub: `Skor: ${TEAMS[0].name} ${this.teamWins[0]} – ${this.teamWins[1]} ${TEAMS[1].name}`, color: TEAMS[team].color };
-    this.api.sfx.win();
-    for (const pp of this.people) if (pp.lane === this.lanes[team].id) pp.jump = 1;
-    this.setState('roundover', 4);
-    this.sendViews();
-  }
-
-  nextRoundOrOver() {
-    let over;
-    if (this.mode === 'jealous') over = this.round >= JEALOUS_ROUNDS;
-    else if (this.mode === 'versus') over = Math.max(...this.teamWins) >= VERSUS_WINS;
-    else over = this.lives <= 0;
-    if (over) this.gameOver();
-    else { this.round++; this.newRound(); }
-  }
-
-  gameOver() {
-    this.setState('over');
-    this.api.sfx.win();
-    if (this.mode === 'jealous') {
-      const ranking = this.ranking();
-      const best = ranking.length ? ranking[0].score : 0;
-      ranking.forEach((r, i) => {
-        const win = r.score === best;
-        this.api.send(r.id, { view: 'gameover', win, text: win ? 'Kazandın! 🏆' : `${i + 1}. oldun`, score: `${r.score} puan` });
-      });
-    } else if (this.mode === 'versus') {
-      const w = this.teamWins[0] > this.teamWins[1] ? 0 : 1;
-      this.winnerTeam = w;
-      for (const p of this.api.players()) {
-        const t = this.teamOf(p.id);
-        this.api.send(p.id, { view: 'gameover', win: t === w, text: t === w ? `${TEAMS[w].name} kazandı! 🏆` : `${TEAMS[w].name} kazandı`, score: `${this.teamWins[0]} – ${this.teamWins[1]}` });
-      }
-    } else {
-      this.newRecord = this.best > this.allTime;
-      if (this.newRecord) { this.allTime = this.best; store.set(this.recordKey, this.best); }
-      for (const p of this.api.players()) {
-        this.api.send(p.id, { view: 'gameover', win: this.newRecord, text: this.newRecord ? 'Yeni rekor! 🏆' : 'Oyun bitti', score: `En iyi kule ${this.best} kat · Rekor ${this.allTime} kat` });
-      }
-    }
   }
 
   ranking() {
@@ -825,7 +798,7 @@ export default class Tower {
 
       let title = '', titleColor = '#fff', sub = '';
       if (this.state === 'intro') {
-        title = this.mode === 'jealous' ? `Tur ${this.round}/${JEALOUS_ROUNDS}` : this.mode === 'versus' ? `Tur ${this.round}` : `${LIVES - this.lives + 1}. deneme`;
+        title = `Tur ${this.round}`;
         sub = 'Başlıyor…';
       } else if (this.state === 'roundover' && this.roundMsg) {
         title = this.roundMsg.title; titleColor = this.roundMsg.color; sub = this.roundMsg.sub;
@@ -840,9 +813,9 @@ export default class Tower {
       }
 
       let info, scoreText;
-      if (this.mode === 'jealous') { info = `${MODE_NAMES.jealous} · Tur ${this.round}/${JEALOUS_ROUNDS}`; scoreText = `${this.score[p.id] || 0} puan`; }
-      else if (this.mode === 'versus') { const t = lane.team; info = `${TEAMS[t].name} · ${this.teamWins[t]}–${this.teamWins[1 - t]}`; scoreText = `${lane.count}/${VERSUS_TARGET} kat`; }
-      else { info = `${MODE_NAMES[this.mode]} · Hak ${'❤'.repeat(Math.max(0, this.lives))}`; scoreText = `En iyi ${this.best} kat`; }
+      if (this.mode === 'jealous') { info = `${MODE_NAMES.jealous} · Tur ${this.round}`; scoreText = `${this.score[p.id] || 0} puan · 🏆 ${this.roundWins[p.id] || 0}`; }
+      else if (this.mode === 'versus') { const t = lane.team; info = `${TEAMS[t].name} · Tur ${this.round}`; scoreText = `🏆 ${this.teamWins[t]} – ${this.teamWins[1 - t]}`; }
+      else { info = `${MODE_NAMES[this.mode]} · Tur ${this.round}`; scoreText = `En iyi ${this.best} kat`; }
 
       const hint = isActive && laneState === 'aim'
         ? 'Evin tam ortaya geldiği anda bas. Kusursuz yerleştirme +3 puan' + (this.usesCards() ? ' ve yeni kart!' : '!')
@@ -1104,13 +1077,13 @@ export default class Tower {
 
     const cx = W / 2, cy = innerHeight / 2;
     if (this.state === 'intro') {
-      const t = this.mode === 'jealous' ? `Tur ${this.round}` : this.mode === 'versus' ? `Tur ${this.round}` : `${LIVES - this.lives + 1}. deneme`;
-      const sub = this.mode === 'versus' ? `İlk ${VERSUS_TARGET} kata çıkan ya da rakibi yıkan turu alır` : a ? `İlk ev: ${a.name}` : '';
+      const t = `Tur ${this.round}`;
+      const sub = this.mode === 'versus' ? `Kulesi önce yıkılan takım turu kaybeder · Skor ${this.teamWins[0]} – ${this.teamWins[1]}`
+        : this.mode === 'jealous' ? (a ? `İlk ev: ${a.name}` : '')
+        : `En iyi: ${this.best} kat · Rekor: ${this.allTime} kat`;
       banner(c, cx, cy * 0.7, t, '#fff', 100, `${MODE_NAMES[this.mode]} · ${sub}`);
     } else if (this.state === 'roundover' && this.roundMsg) {
       banner(c, cx, 150, this.roundMsg.title, this.roundMsg.color, 56, this.roundMsg.sub);
-    } else if (this.state === 'over') {
-      this.drawOver(c);
     } else if (this.state === 'abort') {
       banner(c, cx, cy, 'Yeterli oyuncu kalmadı', '#fff', 60, 'Lobiye dönülüyor…');
     }
@@ -1135,7 +1108,9 @@ export default class Tower {
     this.panel(c, 20, 20, bw, 58 + rows.length * rh);
     c.font = '700 18px system-ui, sans-serif'; c.textAlign = 'left';
     c.fillStyle = 'rgba(255,255,255,.7)';
-    c.fillText(`${MODE_NAMES.jealous} · Tur ${this.round}/${JEALOUS_ROUNDS}`, 38, 48);
+    c.fillText(`${MODE_NAMES.jealous} · Tur ${this.round}`, 38, 48);
+    c.textAlign = 'right'; c.font = '600 14px system-ui, sans-serif'; c.fillStyle = 'rgba(255,255,255,.55)';
+    c.fillText('puan · 🏆 tur', bw, 48);
     rows.forEach((r, i) => {
       const y = 92 + i * rh;
       const isA = r.id === lane.activeId && this.state === 'play';
@@ -1146,9 +1121,11 @@ export default class Tower {
       c.font = `${isA ? 800 : 600} 20px system-ui, sans-serif`;
       c.fillText((isA ? '▶ ' : '') + r.p.name, 68, y);
       const nc = (this.cards[r.id] || []).length;
-      for (let k = 0; k < nc; k++) { c.fillStyle = 'rgba(255,255,255,.75)'; roundRect(c, bw - 62 - k * 18, y - 11, 13, 22, 3); c.fill(); }
+      for (let k = 0; k < nc; k++) { c.fillStyle = 'rgba(255,255,255,.75)'; roundRect(c, bw - 118 - k * 18, y - 11, 13, 22, 3); c.fill(); }
       c.textAlign = 'right'; c.font = '800 22px system-ui, sans-serif'; c.fillStyle = '#fff';
-      c.fillText(this.score[r.id] || 0, bw, y);
+      c.fillText(this.score[r.id] || 0, bw - 52, y);
+      c.fillStyle = '#ffd23f'; c.font = '800 19px system-ui, sans-serif';
+      c.fillText(`🏆${this.roundWins[r.id] || 0}`, bw, y);
     });
   }
 
@@ -1161,14 +1138,15 @@ export default class Tower {
     c.font = '800 19px system-ui, sans-serif'; c.fillStyle = '#fff';
     c.fillText(MODE_NAMES[this.mode], 38, 48);
     c.font = '700 18px system-ui, sans-serif';
-    c.fillStyle = '#ff6b8a';
-    c.fillText('❤'.repeat(Math.max(0, this.lives)) + '♡'.repeat(Math.max(0, LIVES - this.lives)), 38, 80);
+    c.fillStyle = 'rgba(255,255,255,.8)';
+    c.fillText(`Tur ${this.round}`, 38, 80);
+    c.font = '700 18px system-ui, sans-serif';
     c.fillStyle = 'rgba(255,255,255,.8)';
     c.textAlign = 'right';
     c.fillText(`En iyi: ${Math.max(this.best, lane.count)} kat`, bw, 80);
     c.fillText(`Rekor: ${this.allTime} kat`, bw, 108);
-    c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,.6)';
-    c.fillText('★ kusursuz', 38, 108);
+    c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,.6)'; c.font = '600 15px system-ui, sans-serif';
+    c.fillText(this.heights && this.heights.length ? `Son: ${this.heights.slice(-4).join(', ')}` : '★ kusursuz', 38, 108);
     c.textAlign = 'left';
     rows.forEach((r, i) => {
       const y = 140 + i * rh;
@@ -1188,7 +1166,7 @@ export default class Tower {
     c.font = '700 18px system-ui, sans-serif';
     c.fillStyle = 'rgba(255,255,255,.85)';
     c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.35)';
-    const head = `${MODE_NAMES.versus} · Tur ${this.round} · ${VERSUS_WINS} tur alan kazanır`;
+    const head = `${MODE_NAMES.versus} · Tur ${this.round} · kulesi önce yıkılan kaybeder`;
     c.strokeText(head, W / 2, 26); c.fillText(head, W / 2, 26);
     c.font = '900 44px system-ui, sans-serif';
     const sc = `${this.teamWins[0]} – ${this.teamWins[1]}`;
@@ -1204,7 +1182,7 @@ export default class Tower {
       c.textAlign = 'left'; c.font = '800 21px system-ui, sans-serif'; c.fillStyle = t.color;
       c.fillText(t.name, x + 18, 52);
       c.textAlign = 'right'; c.fillStyle = '#fff'; c.font = '900 24px system-ui, sans-serif';
-      c.fillText(`${lane.count}/${VERSUS_TARGET}`, x + bw - 18, 52);
+      c.fillText(`${lane.count} kat`, x + bw - 18, 52);
       if (lane.state === 'aim') this.timerBar(c, x + bw / 2, 72, bw - 36, lane.timer / AIM_TIME, t.color);
       ids.forEach((id, k) => {
         const p = this.player(id); if (!p) return;
@@ -1219,48 +1197,7 @@ export default class Tower {
     });
   }
 
-  drawOver(c) {
-    const W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2;
-    c.fillStyle = 'rgba(5,7,13,.75)';
-    c.fillRect(0, 0, W, H);
-    c.textAlign = 'center';
-    if (this.mode === 'jealous') {
-      const rk = this.ranking();
-      const best = rk.length ? rk[0].score : 0;
-      const winners = rk.filter((r) => r.score === best).map((r) => r.p.name).join(' & ');
-      c.font = '900 80px system-ui, sans-serif';
-      c.fillStyle = rk.length ? rk[0].p.color : '#fff';
-      c.fillText(`${winners} kazandı!`, cx, cy - 170);
-      c.font = '700 30px system-ui, sans-serif';
-      rk.slice(0, 8).forEach((r, i) => { c.fillStyle = r.p.color; c.fillText(`${i + 1}. ${r.p.name} — ${r.score} puan`, cx, cy - 80 + i * 44); });
-    } else if (this.mode === 'versus') {
-      const w = this.winnerTeam ?? 0;
-      c.font = '900 84px system-ui, sans-serif';
-      c.fillStyle = TEAMS[w].color;
-      c.fillText(`${TEAMS[w].name} kazandı!`, cx, cy - 90);
-      c.font = '800 54px system-ui, sans-serif'; c.fillStyle = '#fff';
-      c.fillText(`${this.teamWins[0]} – ${this.teamWins[1]}`, cx, cy);
-      c.font = '600 24px system-ui, sans-serif'; c.fillStyle = 'rgba(255,255,255,.75)';
-      c.fillText(this.teams[w].map((id) => (this.player(id) || {}).name).filter(Boolean).join(' · '), cx, cy + 60);
-    } else {
-      c.font = '900 84px system-ui, sans-serif';
-      c.fillStyle = this.newRecord ? '#ffd23f' : '#fff';
-      c.fillText(this.newRecord ? 'Yeni rekor! 🏆' : 'Oyun bitti', cx, cy - 150);
-      c.font = '800 46px system-ui, sans-serif'; c.fillStyle = '#fff';
-      c.fillText(`En iyi kule: ${this.best} kat`, cx, cy - 60);
-      c.font = '600 26px system-ui, sans-serif'; c.fillStyle = 'rgba(255,255,255,.75)';
-      c.fillText(`Bu ekrandaki rekor: ${this.allTime} kat`, cx, cy - 10);
-      const ids = this.mode === 'solo' ? [this.soloId] : this.order;
-      ids.forEach((id, i) => {
-        const p = this.player(id); if (!p) return;
-        c.fillStyle = p.color; c.font = '700 26px system-ui, sans-serif';
-        c.fillText(`${p.name} — ★ ${this.perfects[id] || 0} kusursuz, ${this.score[id] || 0} puan`, cx, cy + 50 + i * 38);
-      });
-    }
-    c.font = '500 22px system-ui, sans-serif';
-    c.fillStyle = 'rgba(255,255,255,.7)';
-    c.fillText('Yönetici telefonundan “Tekrar oyna” ya da “Menüye dön”ü seçebilir', cx, H - 70);
-  }
+
 }
 
 function banner(c, x, y, title, color, size, sub) {
