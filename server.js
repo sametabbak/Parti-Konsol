@@ -16,7 +16,8 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' }, pingInterval: 5000, pingTimeout: 8000 });
 
 app.use(express.static(path.join(__dirname, 'public')));
-app.get('/katil', (req, res) => res.sendFile(path.join(__dirname, 'public', 'controller.html')));
+app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'matter-js', 'build')));
+app.get('/katil',(req, res) => res.sendFile(path.join(__dirname, 'public', 'controller.html')));
 
 // Yerel ağ IP'si: ekran localhost'tan açıldığında QR kodu telefonların erişebileceği adresi göstersin
 function lanAddress() {

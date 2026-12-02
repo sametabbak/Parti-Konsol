@@ -1,7 +1,7 @@
 # PartiKonsol
 
 Ekranın konsol, telefonun kumanda. AirConsole benzeri, tarayıcı tabanlı bir parti oyunu platformu.
-İlk oyun: **Masa Hokeyi** (2 oyuncu).
+Oyunlar: **Masa Hokeyi** (2 oyuncu) ve **Sallanan Kule** (2–8 oyuncu).
 
 ## Çalıştırma
 
@@ -43,6 +43,7 @@ Telefon ◀──screen (view, vibrate, hud)──  Sunucu  ◀──toControlle
 | `public/controller.html`, `js/controller.js` | Telefon kumandası |
 | `public/js/games.js` | Oyun kataloğu |
 | `public/games/airhockey.js` | Masa hokeyi (fizik, çizim, skor) |
+| `public/games/tower.js` | Sallanan Kule (Matter.js fiziği, vinç, gizli güç kartları) |
 | `public/js/sfx.js` | Dosyasız ses efektleri (Web Audio) |
 
 ## Yeni oyun eklemek
