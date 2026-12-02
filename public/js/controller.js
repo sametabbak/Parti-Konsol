@@ -75,7 +75,7 @@
     if (d.toast) toast(d.toast);
     if (d.hud) renderHud(d.hud);
     switch (d.view) {
-      case 'menu': lastMenu = d; lastOver = null; pad = null; show('menu'); renderMenu(); break;
+      case 'menu': lastMenu = d; lastOver = null; pad = null; if (current !== 'menu') menuGame = null; show('menu'); renderMenu(); break;
       case 'airhockey': pad = d; lastOver = null; show('pad'); resizePad(); if (d.hud) renderHud(d.hud); break;
       case 'tower': pad = null; lastOver = null; renderTower(d); break;
       case 'spectate': pad = null; showMsg('İzleyicisin 🍿', d.text); break;
@@ -103,14 +103,36 @@
     $('waitBox').style.display = isMaster ? 'none' : 'flex';
     if (!isMaster || !lastMenu) return;
     $('menu').innerHTML = '';
+    // Modlu bir oyun seçildiyse önce mod listesini göster
+    const chosen = menuGame && lastMenu.games.find((g) => g.id === menuGame);
+    if (chosen) {
+      $('menuTitle').textContent = `${chosen.icon} ${chosen.name} · mod seç`;
+      const back = document.createElement('button');
+      back.innerHTML = '<span class="ic">←</span><span><b style="font-size:18px">Geri</b></span>';
+      back.onclick = () => { menuGame = null; renderMenu(); };
+      $('menu').appendChild(back);
+      for (const m of chosen.modes) {
+        const b = document.createElement('button');
+        b.innerHTML = `<span class="ic">${m.icon}</span><span><b style="font-size:18px">${m.name}</b><br><span class="muted">${m.desc}</span></span>`;
+        b.onclick = () => { navigator.vibrate?.(15); socket.emit('input', { type: 'menu', game: chosen.id, mode: m.id }); };
+        $('menu').appendChild(b);
+      }
+      return;
+    }
+    $('menuTitle').textContent = 'Oyun seç';
     for (const g of lastMenu.games) {
       const b = document.createElement('button');
       b.disabled = !g.available;
       b.innerHTML = `<span class="ic">${g.icon}</span><span><b style="font-size:18px">${g.name}</b><br><span class="muted">${g.available ? g.players : 'Yakında'}</span></span>`;
-      b.onclick = () => { navigator.vibrate?.(15); socket.emit('input', { type: 'menu', game: g.id }); };
+      b.onclick = () => {
+        navigator.vibrate?.(15);
+        if (g.modes) { menuGame = g.id; renderMenu(); }
+        else socket.emit('input', { type: 'menu', game: g.id });
+      };
       $('menu').appendChild(b);
     }
   }
+  let menuGame = null;
 
   function renderOver(d) {
     const btns = role && role.master ? [
@@ -159,23 +181,21 @@
   function renderTower(d) {
     tw = d;
     show('tower');
-    $('twRound').textContent = `Tur ${d.round}/${d.rounds}`;
-    $('twScore').textContent = `${d.score} puan`;
+    $('twRound').textContent = d.info || '';
+    $('twScore').textContent = d.scoreText || '';
     dropBtn.style.background = `radial-gradient(circle at 35% 30%, ${lighten(d.color)}, ${d.color} 60%)`;
     const myAim = d.active && d.state === 'aim';
     dropBtn.style.display = d.active && (d.state === 'aim' || d.state === 'fall') ? '' : 'none';
     dropBtn.disabled = !myAim;
     $('twWait').style.display = dropBtn.style.display === 'none' ? '' : 'none';
-    if (d.state === 'aim' && !d.active) {
-      $('twWait').innerHTML = `Sıra <span style="color:${d.activeColor}">${esc(d.activeName)}</span>'de<small>${d.canCard ? 'Bir kart oynayıp onu sabote edebilirsin 😈' : 'Bu tur kartını oynadın'}</small>`;
-    } else {
-      $('twWait').innerHTML = `${esc(d.msg || '')}`;
-    }
+    $('twWait').innerHTML = `<span style="color:${d.titleColor || '#fff'}">${esc(d.title || '')}</span>${d.sub ? `<small>${esc(d.sub)}</small>` : ''}`;
     twEnds = myAim ? performance.now() + d.timer * 1000 : 0;
     updateTimer();
 
     const box = $('twCards');
     box.innerHTML = '';
+    box.style.display = d.showCards ? '' : 'none';
+    $('twCardsTitle').style.display = d.showCards ? '' : 'none';
     if (!d.cards.length) {
       box.innerHTML = '<div class="tw-empty">Kartın yok. Evi kusursuz yerleştirirsen yeni kart kazanırsın.</div>';
     }
@@ -191,9 +211,7 @@
       };
       box.appendChild(b);
     }
-    $('twHint').textContent = d.active && d.state === 'aim'
-      ? 'Evin tam ortaya geldiği anda bas. Kusursuz yerleştirme +3 puan ve yeni kart!'
-      : 'Kartlar başkasının sırasında oynanır. Kimse senin kartlarını göremez.';
+    $('twHint').textContent = d.hint || '';
   }
 
   function updateTimer() {

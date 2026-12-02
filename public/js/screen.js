@@ -54,7 +54,7 @@ socket.on('input', ({ from, data }) => {
   if (!data) return;
   const isMaster = master() && master().id === from;
   if (data.type === 'menu') {
-    if (!game && isMaster) startGame(data.game);
+    if (!game && isMaster) startGame(data.game, data.mode);
     return;
   }
   if (data.type === 'action') {
@@ -78,7 +78,7 @@ const api = {
 };
 
 function sendMenu() {
-  api.sendAll({ view: 'menu', games: GAMES.map(({ id, name, icon, players, min, max, available }) => ({ id, name, icon, players, min, max, available })) });
+  api.sendAll({ view: 'menu', games: GAMES.map(({ id, name, icon, players, min, max, available, modes }) => ({ id, name, icon, players, min, max, available, modes })) });
 }
 
 // ---------- Lobi arayüzü ----------
@@ -96,9 +96,19 @@ function renderGames() {
     <div class="card game-card ${g.available ? 'selectable' : 'soon'}" data-id="${g.id}">
       <div class="thumb" style="background:${g.bg}">${g.icon}</div>
       ${g.available ? '' : '<span class="tag">Yakında</span>'}
-      <div class="info"><h3>${g.name}</h3><div class="muted">${g.players}</div></div>
+      <div class="info"><h3>${g.name}</h3><div class="muted">${g.players}</div>
+        ${g.available && g.modes ? `<div class="mode-row">${g.modes.map((m) => `<button class="mode-btn" data-mode="${m.id}" title="${m.desc}">${m.icon} ${m.name}</button>`).join('')}</div>` : ''}
+      </div>
     </div>`).join('');
-  $('games').querySelectorAll('.selectable').forEach((el) => (el.onclick = () => startGame(el.dataset.id)));
+  $('games').querySelectorAll('.selectable').forEach((el) => {
+    const g = GAMES.find((x) => x.id === el.dataset.id);
+    if (g.modes) {
+      el.querySelectorAll('.mode-btn').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); startGame(g.id, b.dataset.mode); }));
+      el.onclick = () => startGame(g.id, g.modes[0].id);
+    } else {
+      el.onclick = () => startGame(g.id);
+    }
+  });
 }
 
 function toast(msg, ms = 2600) {
@@ -110,12 +120,15 @@ function toast(msg, ms = 2600) {
 }
 
 // ---------- Oyun yönetimi ----------
-async function startGame(id) {
+async function startGame(id, modeId) {
   const meta = GAMES.find((g) => g.id === id);
   if (!meta || !meta.available || game) return;
-  if (players.length < meta.min) {
-    toast(`${meta.name} için en az ${meta.min} oyuncu gerekli.`);
-    api.sendAll({ toast: `${meta.name} için en az ${meta.min} oyuncu gerekli.` });
+  const mode = meta.modes ? (meta.modes.find((m) => m.id === modeId) || meta.modes[0]) : null;
+  const min = mode ? mode.min : meta.min;
+  const label = mode ? `${meta.name} (${mode.name})` : meta.name;
+  if (players.length < min) {
+    toast(`${label} için en az ${min} oyuncu gerekli.`);
+    api.sendAll({ toast: `${label} için en az ${min} oyuncu gerekli.` });
     return;
   }
   const mod = await import(`/games/${id}.js`);
@@ -125,7 +138,7 @@ async function startGame(id) {
   $('cornerCode').style.display = 'block';
   game = new mod.default(api);
   window.__game = game; // hata ayıklama için
-  game.start(players);
+  game.start(players, { mode: mode && mode.id });
 }
 
 function backToLobby() {
@@ -146,6 +159,7 @@ addEventListener('pointerdown', unlockAudio);
 addEventListener('keydown', (e) => {
   unlockAudio();
   if (e.key === 'Escape' && game) backToLobby();
+  else if (game && game.onKey && game.onKey(e.key)) e.preventDefault();
 });
 
 function escapeHtml(s) {
