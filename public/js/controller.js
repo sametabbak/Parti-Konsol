@@ -212,7 +212,21 @@
       box.appendChild(b);
     }
     $('twHint').textContent = d.hint || '';
+    // Oyun kendiliğinden bitmediği için yönetici istediği an menüye dönebilir (iki dokunuşla onay)
+    $('twMenu').style.display = role && role.master ? '' : 'none';
   }
+
+  let menuArm = 0;
+  $('twMenu').onclick = () => {
+    if (Date.now() - menuArm < 3000) {
+      socket.emit('input', { type: 'action', name: 'menu' });
+      menuArm = 0;
+      return;
+    }
+    menuArm = Date.now();
+    $('twMenu').textContent = 'Emin misin? Tekrar dokun';
+    setTimeout(() => { $('twMenu').textContent = '🏠 Menüye dön'; }, 3000);
+  };
 
   function updateTimer() {
     if (!twEnds) { $('dropTimer').textContent = ''; return; }
