@@ -297,7 +297,10 @@
   const release = (e) => { if (e.pointerId === activePointer) activePointer = null; };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
-  document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => {
+    if (e.target.closest('.menu')) return; // oyun/mod listesi kaydırılabilsin
+    e.preventDefault();
+  }, { passive: false });
 
   // Her karede en fazla bir konum paketi gönder (~60 Hz)
   function tick() {
