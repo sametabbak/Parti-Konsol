@@ -32,6 +32,9 @@ const LIVES = 3;
 const VERSUS_TARGET = 20;
 const VERSUS_WINS = 2;
 const SOLO_EVENT_EVERY = 5;
+const DUPLEX_CHANCE = 0.15;                // dubleks (iki katlı) ev olasılığı
+const DUPLEX_H = 150;
+const LAND_DELAY = 0.3;                    // ev kuleye değdikten sonra sıranın geçmesi için bekleme (sn)
 
 export const CARDS = {
   wind: { icon: '💨', name: 'Rüzgâr', desc: 'Vinç çılgınca sallanır, düşerken rüzgâr eser' },
@@ -243,8 +246,9 @@ export default class Tower {
     if (this.mode === 'friendly' && lane.count >= 4 && Math.random() < 0.25) {
       this.applyCard(lane, 'wind', null, '🌬️ Rüzgâr esiyor!');
     }
-    if (this.mode === 'solo' && lane.count > 0 && lane.count % SOLO_EVENT_EVERY === 0 && lane.lastEventAt !== lane.count) {
-      lane.lastEventAt = lane.count;
+    const bucket = Math.floor(lane.count / SOLO_EVENT_EVERY);
+    if (this.mode === 'solo' && bucket > (lane.lastEventAt || 0)) {
+      lane.lastEventAt = bucket;
       const t = pick(CARD_TYPES);
       this.applyCard(lane, t, null, `🎲 Kule ruhu: ${CARDS[t].icon} ${CARDS[t].name}!`);
     }
@@ -269,12 +273,13 @@ export default class Tower {
     const p = this.player(id) || {};
     const n = lane.count + 1;
     const w = this.floorWidth(n);
-    const h = pick([72, 78, 84]);
-    let kind;
+    let h = pick([72, 78, 84]);
+    let kind, floors = 1;
     if (n === 1) kind = 'door';
+    else if (Math.random() < DUPLEX_CHANCE) { kind = 'duplex'; h = DUPLEX_H; floors = 2; }
     else if (w < 260) kind = pick(['narrow', 'windows']);
     else kind = pick(['windows', 'balcony', 'windows', 'door']);
-    return { w, h, shape: 'rect', kind, wall: pick(PALETTE.walls), color: p.color || '#9aa4b2', owner: id, seed: Math.floor(Math.random() * 1e9) };
+    return { w, h, floors, shape: 'rect', kind, wall: pick(PALETTE.walls), color: p.color || '#9aa4b2', owner: id, seed: Math.floor(Math.random() * 1e9) };
   }
 
   pivot(lane) { return { x: lane.pivotX, y: lane.topY - CRANE_GAP }; }
@@ -334,11 +339,14 @@ export default class Tower {
     } else if (type === 'odd') {
       lane.spec.shape = 'inverted';
       lane.spec.w = clamp(lane.spec.w, 220, 300);
-      lane.spec.h = Math.max(lane.spec.h, 80);
+      lane.spec.h = 84;
+      lane.spec.floors = 1;
+      if (lane.spec.kind === 'duplex') lane.spec.kind = 'windows';
     } else if (type === 'arch') {
       lane.spec.shape = 'arch';
       lane.spec.w = 140;
       lane.spec.h = 150;
+      lane.spec.floors = 1;
     } else if (type === 'ice') {
       lane.effects.ice = true;
     } else if (type === 'bomb') {
@@ -380,10 +388,10 @@ export default class Tower {
     // Sarkacın hızı büyük ölçüde sönümlenir: ev görüldüğü yerden neredeyse dümdüz düşer
     const L = ROPE + spec.h / 2;
     M.Body.setVelocity(body, { x: Math.cos(pose.th) * L * pose.dth * 0.04 / 60, y: -Math.sin(pose.th) * L * pose.dth * 0.04 / 60 });
-    body.plugin = { house: true, lane: lane.id, off, w: spec.w, h: spec.h, kind: spec.kind, wall: spec.wall, color: spec.color, owner: spec.owner, seed: spec.seed, ice: lane.effects.ice, bomb: lane.effects.bomb, shape: spec.shape };
+    body.plugin = { house: true, lane: lane.id, off, w: spec.w, h: spec.h, floors: spec.floors || 1, kind: spec.kind, wall: spec.wall, color: spec.color, owner: spec.owner, seed: spec.seed, ice: lane.effects.ice, bomb: lane.effects.bomb, shape: spec.shape };
     M.Composite.add(this.engine.world, body);
     lane.falling = body;
-    lane.fallInfo = { t: 0, landed: false, settle: 0, bombed: false, wind: lane.effects.wind };
+    lane.fallInfo = { t: 0, landed: false, after: 0, bombed: false, wind: lane.effects.wind };
     lane.prevTopRef = { ...lane.topRef };
     lane.lastDropper = lane.activeId;
     lane.state = 'fall';
@@ -550,16 +558,13 @@ export default class Tower {
     this.camY += (top - this.camY) * k;
   }
 
+  // Ev kuleye değdikten kısa bir süre sonra sıra geçer; kulenin tamamen durulması beklenmez.
+  // Sonradan yıkılırsa suç son bırakana yazılır (bkz. update).
   updateFall(lane, dt) {
     const fi = lane.fallInfo;
     fi.t += dt;
-    let moving = 0;
-    for (const b of lane.blocks.concat(lane.falling ? [lane.falling] : [])) {
-      if (b.isStatic) continue;
-      moving = Math.max(moving, b.speed, Math.abs(b.angularVelocity) * 40);
-    }
-    if (fi.landed && moving < 0.22) fi.settle += dt; else fi.settle = 0;
-    if ((fi.landed && fi.settle > 0.45) || fi.t > 7) this.resolve(lane);
+    if (fi.landed) fi.after += dt;
+    if ((fi.landed && fi.after > LAND_DELAY) || fi.t > 6) this.resolve(lane);
   }
 
   // Bir ev meydan zeminine değdiyse kule yıkılmış sayılır
@@ -572,12 +577,14 @@ export default class Tower {
     const fi = lane.fallInfo;
     const p = this.player(lane.activeId);
     let pts = 0;
+    let prevCount = lane.count;
     if (fi.bombed) {
       this.floaters.push({ text: 'Kule ayakta kaldı!', x: lane.pivotX, y: lane.topY - 60, color: '#fff', life: 1.8, size: 40 });
     } else if (lane.falling) {
       const b = lane.falling;
       lane.blocks.push(b);
-      lane.count++;
+      prevCount = lane.count;
+      lane.count += b.plugin.floors || 1;   // dubleks 2 kat sayılır
       const ref = lane.prevTopRef;
       let ang = b.angle % (Math.PI / 2);
       if (ang > Math.PI / 4) ang -= Math.PI / 2;
@@ -585,11 +592,12 @@ export default class Tower {
       const o = rotv(b.plugin.off, b.angle);
       const cx = b.position.x + o.x;
       const perfect = Math.abs(cx - ref.x) < PERFECT_PX && Math.abs(ang) < 0.06 && b.position.y < ref.y;
-      pts = perfect ? 3 : 1;
+      const fl = b.plugin.floors || 1;
+      pts = fl + (perfect ? 2 : 0);   // normal ev 1 / 3, dubleks 2 / 4
       if (perfect) {
         this.api.sfx.perfect();
         b.plugin.waveUntil = performance.now() + 2500;
-        this.floaters.push({ text: 'KUSURSUZ! +3', x: cx, y: b.position.y - 60, color: '#ffd23f', life: 1.8, size: 56 });
+        this.floaters.push({ text: `KUSURSUZ! +${pts}`, x: cx, y: b.position.y - 60, color: '#ffd23f', life: 1.8, size: 56 });
         for (let i = 0; i < 26; i++) {
           const a = Math.random() * Math.PI * 2, s = rand(120, 420);
           this.particles.push({ x: cx, y: b.position.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 200, life: rand(0.4, 0.9), color: pick(['#ffd23f', '#fff', b.plugin.color]), size: rand(3, 7) });
@@ -602,11 +610,12 @@ export default class Tower {
           this.api.send(p.id, { toast: `Yeni gizli kart: ${CARDS[card].icon} ${CARDS[card].name}`, vibrate: [40, 40, 120] });
         }
       } else {
-        this.floaters.push({ text: '+1', x: cx, y: b.position.y - 50, color: '#fff', life: 1.2, size: 40 });
+        this.floaters.push({ text: `+${pts}`, x: cx, y: b.position.y - 50, color: '#fff', life: 1.2, size: 40 });
       }
     }
     if (p) this.score[p.id] = (this.score[p.id] || 0) + pts;
-    const supportDue = !fi.bombed && lane.falling && lane.count % SUPPORT_EVERY === 0;
+    // 12, 24, 36… katı geçince destek (dubleks bir eşiği atlayabilir)
+    const supportDue = !fi.bombed && lane.falling && Math.floor(prevCount / SUPPORT_EVERY) < Math.floor(lane.count / SUPPORT_EVERY);
     lane.falling = null;
     this.updateTop(lane);
     if (supportDue) this.buildSupport(lane);

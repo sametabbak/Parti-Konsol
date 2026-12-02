@@ -100,12 +100,21 @@ export function drawPerson(c, x, feetY, H, p) {
 }
 
 /** Pencere arkasında görünen sakin (baş ve omuzlar) */
-function windowPerson(c, cx, cy, ww, wh, p, night) {
+function windowPerson(c, cx, cy, ww, wh, p, night, t = 0) {
+  const ph = p.ph || 0;
+  // Ara sıra pencereden uzaklaşır
+  if (Math.sin(t * 0.21 + ph) > 0.86) return;
   c.save();
   c.beginPath(); c.rect(cx - ww / 2, cy - wh / 2, ww, wh); c.clip();
-  const px = cx + (p.dx || 0) * ww * 0.18;
+  const px = cx + ((p.dx || 0) * 0.18 + 0.14 * Math.sin(t * 0.6 + ph)) * ww;
   const headR = Math.min(ww * 0.22, wh * 0.17);
-  const shY = cy + wh * 0.18;
+  const shY = cy + wh * 0.18 + Math.sin(t * 1.7 + ph) * 0.8;
+  // Ara sıra el sallar
+  if (Math.sin(t * 0.45 + ph * 2) > 0.9) {
+    c.strokeStyle = night ? 'rgba(60,35,25,.85)' : p.skin; c.lineWidth = Math.max(2, ww * 0.1); c.lineCap = 'round';
+    const wv = Math.sin(t * 12) * ww * 0.08;
+    c.beginPath(); c.moveTo(px + ww * 0.25, shY + 2); c.lineTo(px + ww * 0.36 + wv, shY - headR * 2.2); c.stroke();
+  }
   c.fillStyle = night ? 'rgba(60,35,25,.85)' : p.shirt;
   rr(c, px - ww * 0.36, shY, ww * 0.72, wh, ww * 0.2); c.fill();
   c.fillStyle = night ? 'rgba(60,35,25,.85)' : p.skin;
@@ -152,7 +161,7 @@ function windowAt(c, cx, cy, ww, wh, accent, opts = {}) {
   } else {
     c.fillRect(cx - ww / 2, cy - wh / 2, ww, wh);
   }
-  if (opts.person) windowPerson(c, cx, cy, ww, wh, opts.person, opts.night);
+  if (opts.person) windowPerson(c, cx, cy, ww, wh, opts.person, opts.night, opts.t);
   c.strokeStyle = '#fbf7ef'; c.lineWidth = 2;
   c.beginPath(); c.moveTo(cx, cy - wh / 2); c.lineTo(cx, cy + wh / 2); c.moveTo(cx - ww / 2, cy); c.lineTo(cx + ww / 2, cy); c.stroke();
   // Pencere altı
@@ -162,7 +171,7 @@ function windowAt(c, cx, cy, ww, wh, accent, opts = {}) {
 
 /**
  * Ev bloğu çizer.
- * s = { kind: 'door'|'balcony'|'windows'|'narrow', wall, accent, shape: 'rect'|'inverted', ice, bomb, night, seed }
+ * s = { kind: 'door'|'balcony'|'windows'|'narrow'|'duplex', wall, accent, shape: 'rect'|'inverted', ice, bomb, night, seed, t, wave, panic }
  */
 export function drawHouse(c, w, h, s) {
   const pts = outline(s.shape || 'rect', w, h);
@@ -185,7 +194,7 @@ export function drawHouse(c, w, h, s) {
   for (let y = top + 14; y < bot; y += 10) { c.beginPath(); c.moveTo(-w / 2, y); c.lineTo(w / 2, y); c.stroke(); }
 
   // Saçak (üstte, oyuncu rengi) + dişli korniş
-  const eave = Math.max(9, h * 0.15);
+  const eave = Math.max(9, Math.min(h * 0.15, 13));
   c.fillStyle = s.accent;
   c.fillRect(-w / 2, top, w, eave);
   c.fillStyle = shade(s.accent, -0.3);
@@ -196,7 +205,7 @@ export function drawHouse(c, w, h, s) {
   for (let x = -w / 2 + 6; x < w / 2 - 4; x += 12) c.fillRect(x, top + eave + 3, 6, 4);
 
   // Kaide şeridi (altta taş)
-  const plinth = Math.max(6, h * 0.09);
+  const plinth = Math.max(6, Math.min(h * 0.09, 8));
   c.fillStyle = PALETTE.stone;
   c.fillRect(-w / 2, bot - plinth, w, plinth);
   c.strokeStyle = 'rgba(0,0,0,.12)';
@@ -205,67 +214,31 @@ export function drawHouse(c, w, h, s) {
   // İçerik alanı
   const innerTop = top + eave + 7, innerBot = bot - plinth - 4;
   const ih = innerBot - innerTop, cy = innerTop + ih / 2;
-  const ww = Math.min(26, ih * 0.5), wh = Math.min(ih * 0.72, 34);
-  const usable = s.shape === 'inverted' ? w * 0.5 : w - 20;
-  const slot = ww * 1.9 + 14;
-  let n = Math.max(1, Math.floor(usable / slot));
   const kind = s.kind || 'windows';
   const seed = s.seed || 0;
+  const t = s.t || 0;
   let wi = 0;
   // Her pencerenin arkasında ~%40 olasılıkla bir sakin
   const resident = () => {
     const i = wi++;
     if (s.residents === false || rnd(seed, 50 + i) > 0.4) return null;
-    return { ...makePerson(seed * 31 + i), dx: rnd(seed, 80 + i) * 2 - 1 };
+    return { ...makePerson(seed * 31 + i), dx: rnd(seed, 80 + i) * 2 - 1, ph: rnd(seed, 160 + i) * 6.283 };
   };
 
-  if (kind === 'door' && n >= 2) {
-    // Ortada kemerli kapı, yanlarda pencereler
-    const dw = Math.min(30, ih * 0.55), dh = ih * 0.92;
-    c.fillStyle = shade(PALETTE.wood, -0.1);
-    c.beginPath();
-    c.moveTo(-dw / 2, innerBot + 4);
-    c.lineTo(-dw / 2, innerBot + 4 - dh + dw / 2);
-    c.arc(0, innerBot + 4 - dh + dw / 2, dw / 2, Math.PI, 0);
-    c.lineTo(dw / 2, innerBot + 4);
-    c.closePath(); c.fill();
-    c.strokeStyle = PALETTE.woodDark; c.lineWidth = 2; c.stroke();
-    c.fillStyle = '#f2d36b';
-    c.beginPath(); c.arc(dw * 0.25, innerBot + 4 - dh * 0.42, 2.2, 0, Math.PI * 2); c.fill();
-    const side = Math.floor((n - 1) / 2);
-    for (let i = 1; i <= Math.max(1, side); i++) {
-      windowAt(c, -dw / 2 - i * slot + slot / 2 - 4, cy, ww, wh, s.accent, { night: s.night, person: resident() });
-      windowAt(c, dw / 2 + i * slot - slot / 2 + 4, cy, ww, wh, s.accent, { night: s.night, person: resident() });
-    }
+  if (kind === 'duplex') {
+    // İki katlı ev: katlar arası silme + iki kata uzanan merdiven penceresi
+    const mid = (innerTop + innerBot) / 2;
+    c.fillStyle = PALETTE.stone;
+    c.fillRect(-w / 2, mid - 3, w, 6);
+    c.fillStyle = shade(s.accent, -0.15);
+    c.fillRect(-w / 2, mid - 6, w, 3);
+    stairWindow(c, w / 2 - 30, innerTop + 1, innerBot + 2, s, resident(), t);
+    const upperKind = rnd(seed, 7) < 0.5 ? 'balcony' : 'windows';
+    const lowerKind = rnd(seed, 8) < 0.5 ? 'door' : 'windows';
+    drawStory(c, s, innerTop, mid - 7, upperKind, resident, -26, w - 84, t, seed, 1);
+    drawStory(c, s, mid + 6, innerBot, lowerKind, resident, -26, w - 84, t, seed, 2);
   } else {
-    if (kind === 'narrow') n = Math.min(n, 2);
-    const total = n * slot;
-    for (let i = 0; i < n; i++) {
-      const x = -total / 2 + slot / 2 + i * slot;
-      windowAt(c, x, cy, ww, wh, s.accent, { night: s.night, arched: kind === 'narrow', person: resident() });
-    }
-    if (kind === 'balcony') {
-      // Ortadaki pencerelerin önünde ferforje balkon
-      const bw = Math.min(total * 0.6, slot * 2.2);
-      const by = cy + wh / 2 + 4;
-      c.fillStyle = shade(PALETTE.stone, -0.1);
-      c.fillRect(-bw / 2 - 6, by, bw + 12, 5);
-      // Balkonda duran bir ya da iki sakin (korkuluğun arkasında)
-      const nb = s.residents === false ? 0 : 1 + Math.floor(rnd(seed, 99) * 2);
-      for (let k = 0; k < nb; k++) {
-        const px = -bw / 2 + 14 + rnd(seed, 120 + k) * (bw - 28);
-        drawPerson(c, px, by, Math.min(h * 0.62, 46), { ...makePerson(seed * 7 + k), facing: rnd(seed, 130 + k) < 0.5 ? -1 : 1, wave: !!s.wave, panic: !!s.panic, t: s.t });
-      }
-      c.strokeStyle = '#3b3b45'; c.lineWidth = 2;
-      c.beginPath(); c.moveTo(-bw / 2 - 4, by - 12); c.lineTo(bw / 2 + 4, by - 12); c.stroke();
-      for (let x = -bw / 2 - 2; x <= bw / 2 + 2; x += 7) { c.beginPath(); c.moveTo(x, by - 12); c.lineTo(x, by); c.stroke(); }
-      // Saksı çiçekleri
-      for (const fx of [-bw / 2 + 6, bw / 2 - 6]) {
-        c.fillStyle = '#b5532f'; c.fillRect(fx - 5, by - 7, 10, 7);
-        c.fillStyle = '#4d9c3c'; c.beginPath(); c.arc(fx, by - 10, 6, 0, Math.PI * 2); c.fill();
-        c.fillStyle = '#ff6b8a'; c.beginPath(); c.arc(fx - 2, by - 12, 2.2, 0, Math.PI * 2); c.arc(fx + 3, by - 10, 2, 0, Math.PI * 2); c.fill();
-      }
-    }
+    drawStory(c, s, innerTop, innerBot, kind, resident, 0, s.shape === 'inverted' ? w * 0.5 : w - 20, t, seed, 0);
   }
 
   // Buzlu ev: buz kaplaması + saçaktan sarkan buz sarkıtları
@@ -298,6 +271,110 @@ export function drawHouse(c, w, h, s) {
   c.stroke();
   c.restore();
 }
+
+/** Bir katın pencere/kapı/balkon düzeni. x0: yatay kaydırma, usable: kullanılabilir genişlik */
+function drawStory(c, s, innerTop, innerBot, kind, resident, x0, usable, t, seed, story) {
+  const ih = innerBot - innerTop, cy = innerTop + ih / 2;
+  const ww = Math.min(26, ih * 0.5), wh = Math.min(ih * 0.72, 34);
+  const slot = ww * 1.9 + 14;
+  let n = Math.max(1, Math.floor(usable / slot));
+
+  if (kind === 'door' && n >= 2) {
+    // Ortada kemerli kapı, yanlarda pencereler
+    const dw = Math.min(30, ih * 0.55), dh = ih * 0.92;
+    c.fillStyle = shade(PALETTE.wood, -0.1);
+    c.beginPath();
+    c.moveTo(x0 - dw / 2, innerBot + 4);
+    c.lineTo(x0 - dw / 2, innerBot + 4 - dh + dw / 2);
+    c.arc(x0, innerBot + 4 - dh + dw / 2, dw / 2, Math.PI, 0);
+    c.lineTo(x0 + dw / 2, innerBot + 4);
+    c.closePath(); c.fill();
+    c.strokeStyle = PALETTE.woodDark; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#f2d36b';
+    c.beginPath(); c.arc(x0 + dw * 0.25, innerBot + 4 - dh * 0.42, 2.2, 0, Math.PI * 2); c.fill();
+    const side = Math.floor((n - 1) / 2);
+    for (let i = 1; i <= Math.max(1, side); i++) {
+      windowAt(c, x0 - dw / 2 - i * slot + slot / 2 - 4, cy, ww, wh, s.accent, { night: s.night, person: resident(), t });
+      windowAt(c, x0 + dw / 2 + i * slot - slot / 2 + 4, cy, ww, wh, s.accent, { night: s.night, person: resident(), t });
+    }
+    return;
+  }
+  if (kind === 'narrow') n = Math.min(n, 2);
+  const total = n * slot;
+  for (let i = 0; i < n; i++) {
+    const x = x0 - total / 2 + slot / 2 + i * slot;
+    windowAt(c, x, cy, ww, wh, s.accent, { night: s.night, arched: kind === 'narrow', person: resident(), t });
+  }
+  if (kind === 'balcony') {
+    // Ortadaki pencerelerin önünde ferforje balkon
+    const bw = Math.min(total * 0.6, slot * 2.2);
+    const by = cy + wh / 2 + 4;
+    c.fillStyle = shade(PALETTE.stone, -0.1);
+    c.fillRect(x0 - bw / 2 - 6, by, bw + 12, 5);
+    // Balkonda bir ya da iki sakin: yavaşça gezinir, ara sıra el sallar (korkuluğun arkasında)
+    const nb = s.residents === false ? 0 : 1 + Math.floor(rnd(seed, 99 + story) * 2);
+    const H = Math.min((innerBot - innerTop + 20) * 0.85, 46);
+    for (let k = 0; k < nb; k++) {
+      const ph = rnd(seed, 140 + k + story * 5) * 6.283;
+      const base = x0 - bw / 2 + 14 + rnd(seed, 120 + k + story * 5) * (bw - 28);
+      const range = Math.min(18, bw * 0.2);
+      const px = clampN(base + Math.sin(t * 0.35 + ph) * range, x0 - bw / 2 + 8, x0 + bw / 2 - 8);
+      const vel = Math.cos(t * 0.35 + ph);
+      drawPerson(c, px, by, H, {
+        ...makePerson(seed * 7 + k + story * 13), facing: vel >= 0 ? 1 : -1,
+        phase: Math.abs(vel) > 0.35 ? t * 6 + ph : 0,
+        wave: !!s.wave || Math.sin(t * 0.5 + ph * 3) > 0.93, panic: !!s.panic, t,
+      });
+    }
+    c.strokeStyle = '#3b3b45'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x0 - bw / 2 - 4, by - 12); c.lineTo(x0 + bw / 2 + 4, by - 12); c.stroke();
+    for (let x = x0 - bw / 2 - 2; x <= x0 + bw / 2 + 2; x += 7) { c.beginPath(); c.moveTo(x, by - 12); c.lineTo(x, by); c.stroke(); }
+    // Saksı çiçekleri
+    for (const fx of [x0 - bw / 2 + 6, x0 + bw / 2 - 6]) {
+      c.fillStyle = '#b5532f'; c.fillRect(fx - 5, by - 7, 10, 7);
+      c.fillStyle = '#4d9c3c'; c.beginPath(); c.arc(fx, by - 10, 6, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#ff6b8a'; c.beginPath(); c.arc(fx - 2, by - 12, 2.2, 0, Math.PI * 2); c.arc(fx + 3, by - 10, 2, 0, Math.PI * 2); c.fill();
+    }
+  }
+}
+
+/** Dubleksin iki kata uzanan merdiven penceresi; içinde merdiven ve inip çıkan bir sakin */
+function stairWindow(c, x, y1, y2, s, person, t) {
+  const w = 30;
+  const top = y1 + w / 2;
+  c.fillStyle = '#fbf7ef';
+  c.beginPath();
+  c.moveTo(x - w / 2 - 3, y2); c.lineTo(x - w / 2 - 3, top); c.arc(x, top, w / 2 + 3, Math.PI, 0); c.lineTo(x + w / 2 + 3, y2); c.closePath(); c.fill();
+  const g = c.createLinearGradient(0, y1, 0, y2);
+  g.addColorStop(0, s.night ? PALETTE.glassNight : '#cdeefc');
+  g.addColorStop(1, s.night ? '#f0a84a' : PALETTE.glass);
+  c.fillStyle = g;
+  c.save();
+  c.beginPath();
+  c.moveTo(x - w / 2, y2 - 3); c.lineTo(x - w / 2, top); c.arc(x, top, w / 2, Math.PI, 0); c.lineTo(x + w / 2, y2 - 3); c.closePath();
+  c.fill();
+  c.clip();
+  // Merdiven basamakları (çapraz)
+  c.strokeStyle = 'rgba(120,85,50,.55)'; c.lineWidth = 2;
+  const steps = 7;
+  for (let i = 0; i <= steps; i++) {
+    const yy = y2 - 6 - (i * (y2 - y1 - 14)) / steps;
+    const xx = x - w / 2 + (i * w) / steps;
+    c.beginPath(); c.moveTo(xx - 4, yy); c.lineTo(xx + 5, yy); c.lineTo(xx + 5, yy - (y2 - y1 - 14) / steps); c.stroke();
+  }
+  // Merdivende inip çıkan sakin
+  if (person) {
+    const f = (Math.sin(t * 0.5 + (person.ph || 0)) + 1) / 2;
+    const px = x - w / 2 + 6 + f * (w - 12);
+    const fy = y2 - 6 - f * (y2 - y1 - 20);
+    drawPerson(c, px, fy, 30, { ...person, facing: Math.cos(t * 0.5 + (person.ph || 0)) >= 0 ? 1 : -1, phase: t * 5, t });
+  }
+  c.restore();
+  c.strokeStyle = '#fbf7ef'; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(x, y1); c.lineTo(x, y2 - 3); c.stroke();
+}
+
+function clampN(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
 function drawDynamite(c, x, y, size, t) {
   const sw = size * 0.28, sh = size * 0.9;
