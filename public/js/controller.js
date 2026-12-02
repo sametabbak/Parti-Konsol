@@ -77,6 +77,7 @@
     switch (d.view) {
       case 'menu': lastMenu = d; lastOver = null; pad = null; show('menu'); renderMenu(); break;
       case 'airhockey': pad = d; lastOver = null; show('pad'); resizePad(); if (d.hud) renderHud(d.hud); break;
+      case 'tower': pad = null; lastOver = null; renderTower(d); break;
       case 'spectate': pad = null; showMsg('İzleyicisin 🍿', d.text); break;
       case 'gameover': pad = null; lastOver = d; renderOver(d); break;
     }
@@ -92,7 +93,7 @@
   // ---------- Görünümler ----------
   function show(name) {
     current = name;
-    for (const v of ['join', 'menu', 'pad', 'msg']) $(v + 'View').classList.toggle('on', v === name);
+    for (const v of ['join', 'menu', 'pad', 'tower', 'msg']) $(v + 'View').classList.toggle('on', v === name);
   }
 
   function renderMenu() {
@@ -148,6 +149,78 @@
     t.textContent = msg;
     document.body.appendChild(t);
     setTimeout(() => { t.style.opacity = 0; setTimeout(() => t.remove(), 400); }, 2500);
+  }
+
+  // ---------- Sallanan Kule ----------
+  let tw = null;          // son kule durumu
+  let twEnds = 0;         // nişan süresinin bittiği an
+  const dropBtn = $('dropBtn');
+
+  function renderTower(d) {
+    tw = d;
+    show('tower');
+    $('twRound').textContent = `Tur ${d.round}/${d.rounds}`;
+    $('twScore').textContent = `${d.score} puan`;
+    dropBtn.style.background = `radial-gradient(circle at 35% 30%, ${lighten(d.color)}, ${d.color} 60%)`;
+    const myAim = d.active && d.state === 'aim';
+    dropBtn.style.display = d.active && (d.state === 'aim' || d.state === 'fall') ? '' : 'none';
+    dropBtn.disabled = !myAim;
+    $('twWait').style.display = dropBtn.style.display === 'none' ? '' : 'none';
+    if (d.state === 'aim' && !d.active) {
+      $('twWait').innerHTML = `Sıra <span style="color:${d.activeColor}">${esc(d.activeName)}</span>'de<small>${d.canCard ? 'Bir kart oynayıp onu sabote edebilirsin 😈' : 'Bu tur kartını oynadın'}</small>`;
+    } else {
+      $('twWait').innerHTML = `${esc(d.msg || '')}`;
+    }
+    twEnds = myAim ? performance.now() + d.timer * 1000 : 0;
+    updateTimer();
+
+    const box = $('twCards');
+    box.innerHTML = '';
+    if (!d.cards.length) {
+      box.innerHTML = '<div class="tw-empty">Kartın yok. Evi kusursuz yerleştirirsen yeni kart kazanırsın.</div>';
+    }
+    for (const c of d.cards) {
+      const b = document.createElement('button');
+      b.className = 'tw-card';
+      b.disabled = !d.canCard;
+      b.innerHTML = `<div class="ic">${c.icon}</div><b>${c.name}</b><span>${c.desc}</span>`;
+      b.onclick = () => {
+        navigator.vibrate?.(25);
+        socket.emit('input', { type: 'card', card: c.type });
+        box.querySelectorAll('button').forEach((x) => (x.disabled = true));
+      };
+      box.appendChild(b);
+    }
+    $('twHint').textContent = d.active && d.state === 'aim'
+      ? 'Evin tam ortaya geldiği anda bas. Kusursuz yerleştirme +3 puan ve yeni kart!'
+      : 'Kartlar başkasının sırasında oynanır. Kimse senin kartlarını göremez.';
+  }
+
+  function updateTimer() {
+    if (!twEnds) { $('dropTimer').textContent = ''; return; }
+    const left = Math.max(0, (twEnds - performance.now()) / 1000);
+    $('dropTimer').textContent = `${left.toFixed(0)} sn`;
+  }
+  setInterval(updateTimer, 250);
+
+  // Gecikmeyi azaltmak için "click" yerine dokunma anında gönder
+  dropBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (dropBtn.disabled) return;
+    dropBtn.disabled = true;
+    dropBtn.classList.add('pressed');
+    setTimeout(() => dropBtn.classList.remove('pressed'), 150);
+    navigator.vibrate?.(30);
+    socket.emit('input', { type: 'drop' });
+  });
+
+  function lighten(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const f = (v) => Math.min(255, Math.round(v + (255 - v) * 0.35));
+    return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
   // ---------- Masa hokeyi dokunmatik pad ----------
