@@ -40,10 +40,16 @@
     <h2>Oyunlar</h2>
     <div class="game-grid" id="games"></div>
   </section>
+
+  <section class="games-section">
+    <h2>Bilgisayar oyunları</h2>
+    <p class="muted">Telefon gerekmez. Klavye ve fareyle, tarayıcıda oynanır.</p>
+    <div class="game-grid" id="pcGames"></div>
+  </section>
 </div>
 
 <script type="module">
-  import { GAMES } from '/js/games.js';
+  import { GAMES, PC_GAMES } from '/js/games.js';
   const isPhone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
   document.getElementById('start').onclick = () => {
     if (isPhone && !confirm('Telefondasın. Bu cihazı ekran olarak mı açmak istiyorsun? (Kumanda için "Tamam" yerine "İptal"e bas.)')) {
@@ -57,6 +63,11 @@
       ${g.available ? '' : '<span class="tag">Yakında</span>'}
       <div class="info"><h3>${g.name}</h3><div class="muted">${g.players}</div></div>
     </div>`).join('');
+  document.getElementById('pcGames').innerHTML = PC_GAMES.map(g => `
+    <a class="card game-card selectable" href="${g.url}" target="_blank" rel="noopener" style="text-decoration:none">
+      <div class="thumb" style="background:${g.bg}">${g.icon}</div>
+      <div class="info"><h3>${g.name}</h3><div class="muted">${g.players}</div><div class="muted" style="margin-top:6px;font-size:13px">${g.desc}</div></div>
+    </a>`).join('');
 </script>
 </body>
 </html>

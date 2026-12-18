@@ -21,3 +21,14 @@ export const GAMES = [
   { id: 'snake', name: 'Yılan Arenası', icon: '🐍', players: '2–8 oyuncu', min: 2, max: 8, available: false, bg: 'linear-gradient(135deg,#17502e,#2c8f52)' },
   { id: 'quiz', name: 'Bilgi Yarışması', icon: '❓', players: '1–8 oyuncu', min: 1, max: 8, available: false, bg: 'linear-gradient(135deg,#5c3a10,#a8651c)' },
 ];
+
+// Bilgisayarda klavye ve fareyle oynanan oyunlar. Telefon kumandası kullanmazlar;
+// kart oyunun kendi sayfasını açar. Dosyaları docs/ klasöründe, GitHub Pages'ten yayınlanır.
+export const PC_GAMES = [
+  {
+    id: 'doruktepe', name: 'Doruktepe: Şafak Nöbeti', icon: '🇹🇷', players: '1 oyuncu · klavye + fare · bilgisayarda',
+    url: 'https://sametabbak.github.io/Parti-Konsol/doruktepe/',
+    desc: 'Dağ karakolunda gece nöbeti. Yapay zekâlı arkadaşlarınla karakolu savun. İlk açılışta yaklaşık 35 MB indirilir.',
+    bg: 'linear-gradient(135deg,#1b2440,#3a4f86)',
+  },
+];

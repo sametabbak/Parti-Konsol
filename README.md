@@ -59,3 +59,12 @@ Telefon ◀──screen (view, vibrate, hud)──  Sunucu  ◀──toControlle
 Herhangi bir Node.js barındırıcısında çalışır (VPS, Render, Railway, Fly.io…). `PORT` ortam değişkeni desteklenir.
 WebSocket desteği olan bir ortam gerekir; nginx arkasındaysa `Upgrade` başlıklarını iletmeyi unutma.
 Telefonların titreşimi yalnızca Android'de çalışır (iOS Safari Vibration API'yi desteklemez).
+
+## Bilgisayar oyunları (GitHub Pages)
+
+Klavye ve fareyle oynanan oyunlar telefon kumandası kullanmaz. Ana sayfadaki **Bilgisayar oyunları** bölümünde kart olarak görünürler (`public/js/games.js` → `PC_GAMES`).
+
+- **Doruktepe: Şafak Nöbeti**: tek oyunculu, Godot 4 ile yapılmış FPS. Tarayıcı sürümü `docs/doruktepe/` klasöründedir.
+- Bu dosyalar Render'dan değil **GitHub Pages**'ten yayınlanır. Böylece ~35 MB'lık oyun, Render'ın ücretsiz plandaki aylık trafik kotasını harcamaz.
+- Bir kez açmak gerekir: GitHub'da repo → **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `/docs` → Save**. Birkaç dakika sonra oyun şu adreste açılır: https://sametabbak.github.io/Parti-Konsol/doruktepe/
+- Oyunu güncellemek için Godot'ta Web ön ayarıyla dışa aktarıp çıkan dosyaları `docs/doruktepe/` içine kopyalamak yeterli.
