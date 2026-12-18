@@ -60,11 +60,10 @@ Herhangi bir Node.js barındırıcısında çalışır (VPS, Render, Railway, Fl
 WebSocket desteği olan bir ortam gerekir; nginx arkasındaysa `Upgrade` başlıklarını iletmeyi unutma.
 Telefonların titreşimi yalnızca Android'de çalışır (iOS Safari Vibration API'yi desteklemez).
 
-## Bilgisayar oyunları (GitHub Pages)
+## Bilgisayar oyunları
 
 Klavye ve fareyle oynanan oyunlar telefon kumandası kullanmaz. Ana sayfadaki **Bilgisayar oyunları** bölümünde kart olarak görünürler (`public/js/games.js` → `PC_GAMES`).
 
-- **Doruktepe: Şafak Nöbeti**: tek oyunculu, Godot 4 ile yapılmış FPS. Tarayıcı sürümü `docs/doruktepe/` klasöründedir.
-- Bu dosyalar Render'dan değil **GitHub Pages**'ten yayınlanır. Böylece ~35 MB'lık oyun, Render'ın ücretsiz plandaki aylık trafik kotasını harcamaz.
-- Bir kez açmak gerekir: GitHub'da repo → **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `/docs` → Save**. Birkaç dakika sonra oyun şu adreste açılır: https://sametabbak.github.io/Parti-Konsol/doruktepe/
-- Oyunu güncellemek için Godot'ta Web ön ayarıyla dışa aktarıp çıkan dosyaları `docs/doruktepe/` içine kopyalamak yeterli.
+- **Doruktepe: Şafak Nöbeti**: tek oyunculu, Godot 4 ile yapılmış FPS. Tarayıcı sürümü `public/doruktepe/` klasöründedir ve `/doruktepe/` adresinde açılır.
+- Oyun ilk açılışta ~35 MB indirir. Render'ın ücretsiz planında aylık 5 GB çıkış sınırı vardır; aşılırsa site ay sonuna kadar durur. Kullanımı Render panelindeki **Bandwidth** grafiğinden izle.
+- Oyunu güncellemek için Godot'ta Web ön ayarıyla dışa aktarıp çıkan dosyaları `public/doruktepe/` içine kopyalamak yeterli.

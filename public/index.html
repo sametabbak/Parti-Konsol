@@ -64,7 +64,7 @@
       <div class="info"><h3>${g.name}</h3><div class="muted">${g.players}</div></div>
     </div>`).join('');
   document.getElementById('pcGames').innerHTML = PC_GAMES.map(g => `
-    <a class="card game-card selectable" href="${g.url}" target="_blank" rel="noopener" style="text-decoration:none">
+    <a class="card game-card selectable" href="${g.url}" style="text-decoration:none">
       <div class="thumb" style="background:${g.bg}">${g.icon}</div>
       <div class="info"><h3>${g.name}</h3><div class="muted">${g.players}</div><div class="muted" style="margin-top:6px;font-size:13px">${g.desc}</div></div>
     </a>`).join('');

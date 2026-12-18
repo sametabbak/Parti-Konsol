@@ -23,11 +23,11 @@ export const GAMES = [
 ];
 
 // Bilgisayarda klavye ve fareyle oynanan oyunlar. Telefon kumandası kullanmazlar;
-// kart oyunun kendi sayfasını açar. Dosyaları docs/ klasöründe, GitHub Pages'ten yayınlanır.
+// kart oyunun kendi sayfasını açar. Dosyaları public/<id>/ klasöründedir.
 export const PC_GAMES = [
   {
     id: 'doruktepe', name: 'Doruktepe: Şafak Nöbeti', icon: '🇹🇷', players: '1 oyuncu · klavye + fare · bilgisayarda',
-    url: 'https://sametabbak.github.io/Parti-Konsol/doruktepe/',
+    url: '/doruktepe/',
     desc: 'Dağ karakolunda gece nöbeti. Yapay zekâlı arkadaşlarınla karakolu savun. İlk açılışta yaklaşık 35 MB indirilir.',
     bg: 'linear-gradient(135deg,#1b2440,#3a4f86)',
   },
